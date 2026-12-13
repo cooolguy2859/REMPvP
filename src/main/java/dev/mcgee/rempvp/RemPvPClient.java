@@ -15,7 +15,6 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.vehicle.AbstractBoatEntity;
 import net.minecraft.entity.vehicle.MinecartEntity;
 import net.minecraft.entity.projectile.PersistentProjectileEntity;
 import net.minecraft.registry.Registries;
@@ -44,7 +43,6 @@ public final class RemPvPClient implements ClientModInitializer {
     private static final double ENTITY_SCAN_RADIUS = 40.0;
     private static final double EVENT_RANGE = 48.0;
     private static final long EVENT_LIFETIME_MS = 5_000L;
-    private static final int BOAT_TRAP_THRESHOLD = 10;
     private static final int ARROW_CLUSTER_THRESHOLD = 5;
     private static final Path WAYPOINT_FILE =
             FabricLoader.getInstance().getConfigDir().resolve("rempvp-waypoints.txt");
@@ -79,13 +77,11 @@ public final class RemPvPClient implements ClientModInitializer {
     private static long clientTicks;
     private static long lastParticleEvent;
     private static long lastTerrainAlert;
-    private static long lastBoatAlert;
     private static long lastArrowAlert;
     private static long lastRedstoneAlert;
     private static int minecartCount;
     private static int armorStandCount;
     private static int arrowCount;
-    private static int boatCount;
     private static int terrainMarkerCount;
     private static SiteSuggestion bestSite;
 
@@ -144,7 +140,6 @@ public final class RemPvPClient implements ClientModInitializer {
                     .then(ClientCommandManager.literal("status").executes(context -> {
                         context.getSource().sendFeedback(Text.literal(
                                 "Minecarts: " + minecartCount
-                                        + " | Boats: " + boatCount
                                         + " | Armor stands: " + armorStandCount
                                         + " | Arrows: " + arrowCount));
                         context.getSource().sendFeedback(Text.literal(
@@ -255,23 +250,16 @@ public final class RemPvPClient implements ClientModInitializer {
         int carts = 0;
         int stands = 0;
         int projectiles = 0;
-        int boats = 0;
         for (Entity entity : nearby) {
             if (entity instanceof MinecartEntity) carts++;
             if (entity instanceof ArmorStandEntity) stands++;
             if (entity instanceof PersistentProjectileEntity) projectiles++;
-            if (entity instanceof AbstractBoatEntity) boats++;
         }
 
         long now = System.currentTimeMillis();
         if (stands > 0 && stands != armorStandCount) {
             addEvent("Armor stands detected: " + stands, client.player.getX(),
                     client.player.getY(), client.player.getZ());
-        }
-        if (now - lastBoatAlert > 12_000L && boats >= BOAT_TRAP_THRESHOLD) {
-            lastBoatAlert = now;
-            addEvent("Boat cluster: " + boats + " boats (possible boat trap)",
-                    client.player.getX(), client.player.getY(), client.player.getZ());
         }
         if (now - lastArrowAlert > 12_000L && projectiles >= ARROW_CLUSTER_THRESHOLD) {
             lastArrowAlert = now;
@@ -282,7 +270,6 @@ public final class RemPvPClient implements ClientModInitializer {
         minecartCount = carts;
         armorStandCount = stands;
         arrowCount = projectiles;
-        boatCount = boats;
     }
 
     private static void scanTerrain(MinecraftClient client) {
@@ -744,7 +731,7 @@ public final class RemPvPClient implements ClientModInitializer {
 
         List<String> lines = new ArrayList<>();
         lines.add("REM PvP  |  ENVIRONMENT INTELLIGENCE");
-        lines.add("Minecarts: " + minecartCount + "   Boats: " + boatCount);
+        lines.add("Minecarts: " + minecartCount);
         lines.add("Armor stands: " + armorStandCount + "   Arrows: " + arrowCount);
         lines.add("Terrain markers nearby: " + terrainMarkerCount);
 
