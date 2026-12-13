@@ -4,6 +4,7 @@ import dev.mcgee.rempvp.RemPvPClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.network.packet.s2c.play.BlockBreakingProgressS2CPacket;
 import net.minecraft.network.packet.s2c.play.BlockUpdateS2CPacket;
+import net.minecraft.network.packet.s2c.play.ChunkDeltaUpdateS2CPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -19,5 +20,10 @@ public abstract class ClientPlayNetworkHandlerMixin {
     @Inject(method = "onBlockUpdate", at = @At("HEAD"))
     private void rempvp$trackMechanismUpdate(BlockUpdateS2CPacket packet, CallbackInfo ci) {
         RemPvPClient.onBlockUpdate(packet.getPos(), packet.getState());
+    }
+
+    @Inject(method = "onChunkDeltaUpdate", at = @At("HEAD"))
+    private void rempvp$trackBulkMechanismUpdates(ChunkDeltaUpdateS2CPacket packet, CallbackInfo ci) {
+        packet.visitUpdates(RemPvPClient::onBlockUpdate);
     }
 }
