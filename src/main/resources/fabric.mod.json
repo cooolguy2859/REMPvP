@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "rempvp",
+  "version": "${version}",
+  "name": "REM PvP",
+  "description": "Client-side environment intelligence, sound and block activity tracking, terrain analysis, and escape waypoints. No Player ESP.",
+  "authors": ["mcgee"],
+  "contact": {
+    "sources": "https://github.com/cooolguy2859/REMPvP"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.mcgee.rempvp.RemPvPClient"
+    ]
+  },
+  "mixins": [
+    "rempvp.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
