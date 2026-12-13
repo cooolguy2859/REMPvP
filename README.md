@@ -4,32 +4,36 @@ Client-side Fabric utility mod for Minecraft Java **1.21.11**.
 
 ## Features
 
-- Sound activity log for footsteps, block-breaking/mining, and minecart sounds, with approximate direction and distance.
-- Block-breaking progress events sent to the client.
-- Block-particle activity notifications.
-- Observable redstone mechanism block updates.
-- Nearby counts for ordinary rideable minecarts and armor stands.
-- Loaded-terrain marker scoring (an estimate, not proof that a structure is player-made).
-- Nearby escape-site suitability suggestion based on existing air space, cover, side protection, and water access.
-- Persistent named waypoints.
+- On-screen waypoint direction markers with names and distance; markers are shown for the current dimension.
+- Small, separate activity notifications that fade after a few seconds.
+- Ally list used to filter likely teammate footsteps.
+- Footstep filtering for the local player.
+- Nearby entity scanning for minecarts, armor stands, persistent arrows/tridents, and boats/rafts.
+- Boat-cluster warning when **10 or more** are nearby (within the scan radius).
+- Redstone activity alerts from single-block and multi-block update packets.
+- Loaded-area scan for dense redstone mechanism clusters, including pistons, tripwire parts, repeaters, comparators, observers, dispensers and droppers.
+- Escape-site suggestions based on existing air space, cover, floor, water and lava.
 - Water-bucket inventory reminder.
-- Compact HUD. No Player ESP and no automatic tunnel construction.
 
 ## Commands
 
-- `/rempvp hud` — toggle the HUD.
+- `/rempvp hud` — toggle the HUD and notifications.
 - `/rempvp scan` — refresh entity, terrain, and escape-site analysis.
-- `/rempvp status` — show current aggregate counts.
+- `/rempvp status` — show nearby entity counts.
 - `/remwp add <name>` — save your current coordinates as a named waypoint.
 - `/remwp list` — list saved waypoints.
 - `/remwp delete <name>` — delete a waypoint.
-- `/remwp clear` — delete all saved waypoints.
+- `/remwp clear` — delete all waypoints.
+- `/remally add <player>` — add a teammate to the ally list.
+- `/remally remove <player>` — remove a teammate.
+- `/remally list` — show saved allies.
+- `/remally clear` — clear the ally list.
 
-Waypoints are stored in `.minecraft/config/rempvp-waypoints.txt`.
+Waypoints and allies are stored in `.minecraft/config/rempvp-waypoints.txt` and `.minecraft/config/rempvp-allies.txt`.
 
-## Limits
+## Detection limits
 
-This mod analyzes only client-side data and currently loaded chunks/entities. It cannot inspect unloaded chunks, server-only data, hidden inventories, or events the server does not send to your client. Sound positions are approximate and may not identify the source. Terrain scores can produce false positives. The escape-site feature suggests existing locations; it never mines or places blocks.
+This is a client-side detector. It can only count entities and blocks currently sent to and loaded by your client. It cannot see unloaded chunks or server-only information. Footstep-to-player matching uses nearby visible player positions, so it is approximate when several players stand close together. Redstone cluster alerts are heuristic warnings, not proof that a trap is present; ordinary redstone builds can also trigger them.
 
 ## Build
 
@@ -39,7 +43,4 @@ Requires JDK 21 and Gradle 9.9.3 or compatible. Run:
 gradle build
 ```
 
-The remapped JAR is written to `build/libs/REM-PvP-1.0.0.jar`.
-
-
-Build validation runs automatically on pushes and pull requests through GitHub Actions.
+The remapped JAR is written to `build/libs/REM-PvP-1.1.0.jar`.
