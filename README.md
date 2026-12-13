@@ -37,6 +37,6 @@ Requires JDK 21 and Gradle 9.9.3 or compatible. Run:
 gradle build
 ```
 
-The remapped JAR is written to `build/libs/REM-PvP-1.2.0.jar`.
+The remapped JAR is written to `build/libs/REM-PvP-1.2.3.jar`.
 
-Popup notifications now show the event label and compass direction without a distance value.
+Popup notifications show the event label and one of eight compass directions (North, Northeast, East, Southeast, South, Southwest, West, Northwest), without a distance value.
