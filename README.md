@@ -8,8 +8,7 @@ Client-side Fabric utility mod for Minecraft Java **1.21.11**.
 - Small, separate activity notifications that fade after a few seconds.
 - Ally list used to filter likely teammate footsteps.
 - Footstep filtering for the local player.
-- Nearby entity scanning for minecarts, armor stands, persistent arrows/tridents, and boats/rafts.
-- Boat-cluster warning when **10 or more** are nearby (within the scan radius).
+- Nearby entity scanning for minecarts, armor stands, and persistent arrows/tridents.
 - Redstone activity alerts from single-block and multi-block update packets.
 - Loaded-area scan for dense redstone mechanism clusters, including pistons, tripwire parts, repeaters, comparators, observers, dispensers and droppers.
 - Escape-site suggestions based on existing air space, cover, floor, water and lava.
