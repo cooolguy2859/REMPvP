@@ -40,3 +40,6 @@ gradle build
 ```
 
 The remapped JAR is written to `build/libs/REM-PvP-1.0.0.jar`.
+
+
+Build validation runs automatically on pushes and pull requests through GitHub Actions.
