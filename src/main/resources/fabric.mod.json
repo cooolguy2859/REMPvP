@@ -3,7 +3,7 @@
   "id": "rempvp",
   "version": "${version}",
   "name": "REM PvP",
-  "description": "Client-side environment intelligence, sound and block activity tracking, terrain analysis, and escape waypoints. No Player ESP.",
+  "description": "Client-side environment intelligence, sound and block activity tracking, terrain analysis, and ally filtering. No Player ESP.",
   "authors": ["mcgee"],
   "contact": {
     "sources": "https://github.com/cooolguy2859/REMPvP"
