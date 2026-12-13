@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "dev.mcgee.rempvp.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ClientWorldMixin",
+    "WorldMixin",
+    "ClientPlayNetworkHandlerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
