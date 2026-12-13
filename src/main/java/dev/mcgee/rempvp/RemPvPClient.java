@@ -567,7 +567,7 @@ public final class RemPvPClient implements ClientModInitializer {
             double dz = event.z() - client.player.getZ();
             int distance = (int) Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz));
 
-            String message = event.label() + "  " + distance + "m "
+            String message = event.label() + "  " 
                     + directionTo(event.x(), event.z(), client);
             if (message.length() > 43) message = message.substring(0, 40) + "...";
             int width = Math.min(245, client.textRenderer.getWidth(message) + 18);
