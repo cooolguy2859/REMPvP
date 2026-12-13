@@ -15,7 +15,7 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.vehicle.BoatEntity;
+import net.minecraft.entity.vehicle.AbstractBoatEntity;
 import net.minecraft.entity.vehicle.MinecartEntity;
 import net.minecraft.entity.projectile.PersistentProjectileEntity;
 import net.minecraft.registry.Registries;
@@ -259,7 +259,7 @@ public final class RemPvPClient implements ClientModInitializer {
             if (entity instanceof MinecartEntity) carts++;
             if (entity instanceof ArmorStandEntity) stands++;
             if (entity instanceof PersistentProjectileEntity) projectiles++;
-            if (entity instanceof BoatEntity) boats++;
+            if (entity instanceof AbstractBoatEntity) boats++;
         }
 
         long now = System.currentTimeMillis();
