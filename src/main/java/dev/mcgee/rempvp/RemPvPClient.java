@@ -626,13 +626,16 @@ public final class RemPvPClient implements ClientModInitializer {
 
     private static String directionTo(double x, double z, MinecraftClient client) {
         if (client.player == null) {
-            return "?";
+            return "Unknown";
         }
         double dx = x - client.player.getX();
         double dz = z - client.player.getZ();
-        double degrees = Math.toDegrees(Math.atan2(dx, -dz));
-        int index = Math.floorMod((int) Math.round(degrees / 45.0), 8);
-        return new String[]{"N", "NE", "E", "SE", "S", "SW", "W", "NW"}[index];
+
+        // Minecraft coordinates: negative Z is north, positive Z is south.
+        if (Math.abs(dx) > Math.abs(dz)) {
+            return dx >= 0 ? "East" : "West";
+        }
+        return dz >= 0 ? "South" : "North";
     }
 
     private static boolean hasWaterBucket(MinecraftClient client) {
@@ -710,9 +713,9 @@ public final class RemPvPClient implements ClientModInitializer {
             double targetYaw = Math.toDegrees(Math.atan2(-dx, dz));
             double relativeYaw = wrapDegrees(targetYaw - client.player.getYaw());
             int x = center + (int) (relativeYaw / 180.0 * (screenWidth / 2.0 - 85));
-            String arrow = relativeYaw < -10 ? "<" : relativeYaw > 10 ? ">" : "^";
+            String compass = directionTo(waypoint.x() + 0.5, waypoint.z() + 0.5, client);
             int distance = (int) Math.round(waypointDistance(waypoint, client));
-            String label = arrow + " " + waypoint.name() + " " + distance + "m";
+            String label = compass + " | " + waypoint.name() + " | " + distance + "m";
             int width = Math.min(150, client.textRenderer.getWidth(label) + 12);
             x = Math.max(5, Math.min(screenWidth - width - 5, x - width / 2));
             int y = client.getWindow().getScaledHeight() - 58 - row * 17;
