@@ -532,14 +532,20 @@ public final class RemPvPClient implements ClientModInitializer {
         if (client.player == null) {
             return "Unknown";
         }
+
         double dx = x - client.player.getX();
         double dz = z - client.player.getZ();
 
         // Minecraft coordinates: negative Z is north, positive Z is south.
-        if (Math.abs(dx) > Math.abs(dz)) {
-            return dx >= 0 ? "East" : "West";
-        }
-        return dz >= 0 ? "South" : "North";
+        // Divide the compass into eight 45-degree sectors.
+        double angle = Math.toDegrees(Math.atan2(dx, -dz));
+        angle = (angle + 360.0) % 360.0;
+        int sector = (int) Math.floor((angle + 22.5) / 45.0) % 8;
+
+        return new String[]{
+                "North", "Northeast", "East", "Southeast",
+                "South", "Southwest", "West", "Northwest"
+        }[sector];
     }
 
     private static boolean hasWaterBucket(MinecraftClient client) {
