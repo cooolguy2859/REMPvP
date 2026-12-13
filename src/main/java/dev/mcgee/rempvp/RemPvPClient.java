@@ -14,8 +14,11 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.vehicle.BoatEntity;
 import net.minecraft.entity.vehicle.MinecartEntity;
 import net.minecraft.entity.projectile.PersistentProjectileEntity;
+import net.minecraft.registry.Registries;
 import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
@@ -31,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.List;
 import java.util.Locale;
@@ -39,12 +43,17 @@ import java.util.Set;
 public final class RemPvPClient implements ClientModInitializer {
     private static final double ENTITY_SCAN_RADIUS = 40.0;
     private static final double EVENT_RANGE = 48.0;
-    private static final long EVENT_LIFETIME_MS = 25_000L;
+    private static final long EVENT_LIFETIME_MS = 5_000L;
+    private static final int BOAT_TRAP_THRESHOLD = 10;
+    private static final int ARROW_CLUSTER_THRESHOLD = 5;
     private static final Path WAYPOINT_FILE =
             FabricLoader.getInstance().getConfigDir().resolve("rempvp-waypoints.txt");
+    private static final Path ALLY_FILE =
+            FabricLoader.getInstance().getConfigDir().resolve("rempvp-allies.txt");
 
     private static final Deque<ActivityEvent> EVENTS = new ArrayDeque<>();
     private static final List<Waypoint> WAYPOINTS = new ArrayList<>();
+    private static final Set<String> ALLY_NAMES = new LinkedHashSet<>();
 
     private static final Set<Block> TERRAIN_MARKERS = Set.of(
             Blocks.CHEST, Blocks.BARREL, Blocks.FURNACE, Blocks.CRAFTING_TABLE,
@@ -69,9 +78,13 @@ public final class RemPvPClient implements ClientModInitializer {
     private static long clientTicks;
     private static long lastParticleEvent;
     private static long lastTerrainAlert;
+    private static long lastBoatAlert;
+    private static long lastArrowAlert;
+    private static long lastRedstoneAlert;
     private static int minecartCount;
     private static int armorStandCount;
     private static int arrowCount;
+    private static int boatCount;
     private static int terrainMarkerCount;
     private static SiteSuggestion bestSite;
 
@@ -82,9 +95,11 @@ public final class RemPvPClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         loadWaypoints();
+        loadAllies();
         ClientTickEvents.END_CLIENT_TICK.register(RemPvPClient::onEndClientTick);
         HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderHud(drawContext));
         HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderWaypointMarkers(drawContext, MinecraftClient.getInstance()));
+        HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderToastNotifications(drawContext, MinecraftClient.getInstance()));
         registerCommands();
     }
 
@@ -96,8 +111,11 @@ public final class RemPvPClient implements ClientModInitializer {
             return;
         }
 
-        if (clientTicks % 20 == 0) {
+        if (clientTicks % 10 == 0) {
             scanEntities(client);
+        }
+        if (clientTicks % 40 == 0) {
+            scanRedstoneCluster(client);
         }
         if (clientTicks % 100 == 0) {
             scanTerrain(client);
@@ -125,9 +143,44 @@ public final class RemPvPClient implements ClientModInitializer {
                     .then(ClientCommandManager.literal("status").executes(context -> {
                         context.getSource().sendFeedback(Text.literal(
                                 "Minecarts: " + minecartCount
-                                        + " | Armor stands: " + armorStandCount));
+                                        + " | Boats: " + boatCount
+                                        + " | Armor stands: " + armorStandCount
+                                        + " | Arrows: " + arrowCount));
                         context.getSource().sendFeedback(Text.literal(
                                 "Loaded-area terrain markers: " + terrainMarkerCount));
+                        return 1;
+                    }))
+            );
+
+            dispatcher.register(ClientCommandManager.literal("remally")
+                    .then(ClientCommandManager.literal("add")
+                            .then(ClientCommandManager.argument("player", StringArgumentType.word())
+                                    .executes(context -> {
+                                        String name = StringArgumentType.getString(context, "player").trim();
+                                        ALLY_NAMES.add(name.toLowerCase(Locale.ROOT));
+                                        saveAllies();
+                                        context.getSource().sendFeedback(Text.literal("Added ally: " + name));
+                                        return 1;
+                                    })))
+                    .then(ClientCommandManager.literal("remove")
+                            .then(ClientCommandManager.argument("player", StringArgumentType.word())
+                                    .executes(context -> {
+                                        String name = StringArgumentType.getString(context, "player").trim();
+                                        boolean removed = ALLY_NAMES.remove(name.toLowerCase(Locale.ROOT));
+                                        if (removed) saveAllies();
+                                        context.getSource().sendFeedback(Text.literal(
+                                                removed ? "Removed ally: " + name : "Ally not found: " + name));
+                                        return removed ? 1 : 0;
+                                    })))
+                    .then(ClientCommandManager.literal("list").executes(context -> {
+                        context.getSource().sendFeedback(Text.literal(
+                                ALLY_NAMES.isEmpty() ? "No allies saved." : "Allies: " + String.join(", ", ALLY_NAMES)));
+                        return ALLY_NAMES.size();
+                    }))
+                    .then(ClientCommandManager.literal("clear").executes(context -> {
+                        ALLY_NAMES.clear();
+                        saveAllies();
+                        context.getSource().sendFeedback(Text.literal("Cleared saved allies."));
                         return 1;
                     }))
             );
@@ -200,23 +253,35 @@ public final class RemPvPClient implements ClientModInitializer {
 
         int carts = 0;
         int stands = 0;
+        int projectiles = 0;
+        int boats = 0;
         for (Entity entity : nearby) {
-            if (entity instanceof MinecartEntity) {
-                carts++;
-            }
-            if (entity instanceof ArmorStandEntity) {
-                stands++;
-            }
+            if (entity instanceof MinecartEntity) carts++;
+            if (entity instanceof ArmorStandEntity) stands++;
+            if (entity instanceof PersistentProjectileEntity) projectiles++;
+            if (entity instanceof BoatEntity) boats++;
         }
 
-        boolean changed = carts != minecartCount || stands != armorStandCount;
-        minecartCount = carts;
-        armorStandCount = stands;
-
-        if (changed && carts + stands > 0) {
-            addEvent("Nearby utility entities updated", client.player.getX(),
+        long now = System.currentTimeMillis();
+        if (stands > 0 && stands != armorStandCount) {
+            addEvent("Armor stands detected: " + stands, client.player.getX(),
                     client.player.getY(), client.player.getZ());
         }
+        if (now - lastBoatAlert > 12_000L && boats >= BOAT_TRAP_THRESHOLD) {
+            lastBoatAlert = now;
+            addEvent("Boat cluster: " + boats + " boats (possible boat trap)",
+                    client.player.getX(), client.player.getY(), client.player.getZ());
+        }
+        if (now - lastArrowAlert > 12_000L && projectiles >= ARROW_CLUSTER_THRESHOLD) {
+            lastArrowAlert = now;
+            addEvent("Projectile cluster: " + projectiles + " arrows / tridents",
+                    client.player.getX(), client.player.getY(), client.player.getZ());
+        }
+
+        minecartCount = carts;
+        armorStandCount = stands;
+        arrowCount = projectiles;
+        boatCount = boats;
     }
 
     private static void scanTerrain(MinecraftClient client) {
@@ -248,6 +313,51 @@ public final class RemPvPClient implements ClientModInitializer {
         if (count >= 7 && now - lastTerrainAlert > 15_000L) {
             lastTerrainAlert = now;
             addEvent("Unusual block pattern in loaded terrain (" + count + " markers)",
+                    origin.getX(), origin.getY(), origin.getZ());
+        }
+    }
+
+    private static boolean isRedstoneMechanism(BlockState state) {
+        String path = Registries.BLOCK.getId(state.getBlock()).getPath();
+        return MECHANISM_BLOCK_PATHS.contains(path)
+                || path.endsWith("_pressure_plate")
+                || path.endsWith("_button")
+                || path.endsWith("_door")
+                || path.endsWith("_trapdoor");
+    }
+
+    private static void scanRedstoneCluster(MinecraftClient client) {
+        if (client.player == null || client.world == null) return;
+
+        BlockPos origin = client.player.getBlockPos();
+        int mechanisms = 0;
+        int wiring = 0;
+        for (int x = -12; x <= 12; x++) {
+            for (int y = -4; y <= 4; y++) {
+                for (int z = -12; z <= 12; z++) {
+                    int bx = origin.getX() + x;
+                    int bz = origin.getZ() + z;
+                    if (!client.world.isChunkLoaded(bx >> 4, bz >> 4)) continue;
+
+                    BlockPos pos = new BlockPos(bx, origin.getY() + y, bz);
+                    BlockState state = client.world.getBlockState(pos);
+                    if (isRedstoneMechanism(state)) {
+                        mechanisms++;
+                        String path = Registries.BLOCK.getId(state.getBlock()).getPath();
+                        if (path.equals("redstone_wire") || path.equals("repeater")
+                                || path.equals("comparator") || path.equals("tripwire")
+                                || path.equals("tripwire_hook")) {
+                            wiring++;
+                        }
+                    }
+                }
+            }
+        }
+
+        long now = System.currentTimeMillis();
+        if (mechanisms >= 8 && wiring >= 2 && now - lastRedstoneAlert > 18_000L) {
+            lastRedstoneAlert = now;
+            addEvent("Dense redstone setup nearby (possible piston / tripwire trap)",
                     origin.getX(), origin.getY(), origin.getZ());
         }
     }
@@ -331,6 +441,21 @@ public final class RemPvPClient implements ClientModInitializer {
         }
 
         String path = soundPath.toLowerCase(Locale.ROOT);
+        if (path.contains("step")) {
+            // The local player's own step sound is normally emitted at their position.
+            if (client.player.squaredDistanceTo(x, y, z) <= 6.25) return;
+            // Sound callbacks do not carry a player UUID. Match the sound position to visible
+            // players on the ally list; this is approximate when multiple players stand together.
+            if (client.world != null) {
+                for (PlayerEntity other : client.world.getPlayers()) {
+                    if (other == client.player) continue;
+                    String otherName = other.getName().getString().toLowerCase(Locale.ROOT);
+                    if (ALLY_NAMES.contains(otherName) && other.squaredDistanceTo(x, y, z) <= 16.0) {
+                        return;
+                    }
+                }
+            }
+        }
         String label = null;
         if (path.contains("step")) {
             label = "Footsteps";
@@ -362,15 +487,23 @@ public final class RemPvPClient implements ClientModInitializer {
 
     public static void onBlockUpdate(BlockPos pos, BlockState state) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.player.squaredDistanceTo(
+        if (client.player == null || client.world == null || client.player.squaredDistanceTo(
                 pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)
-                > EVENT_RANGE * EVENT_RANGE) {
+                > EVENT_RANGE * EVENT_RANGE || !isRedstoneMechanism(state)) {
             return;
         }
-        if (MECHANISM_BLOCKS.contains(state.getBlock())) {
-            addEvent("Mechanism update: " + state.getBlock().getName().getString(),
-                    pos.getX(), pos.getY(), pos.getZ());
+
+        long now = System.currentTimeMillis();
+        String key = pos.asLong() + ":" + Registries.BLOCK.getId(state.getBlock());
+        long previous = RECENT_BLOCK_ALERTS.getOrDefault(key, 0L);
+        if (now - previous < 1_000L) return;
+        RECENT_BLOCK_ALERTS.put(key, now);
+        if (RECENT_BLOCK_ALERTS.size() > 512) {
+            RECENT_BLOCK_ALERTS.entrySet().removeIf(entry -> now - entry.getValue() > 15_000L);
         }
+
+        String path = Registries.BLOCK.getId(state.getBlock()).getPath().replace('_', ' ');
+        addEvent("Redstone update: " + path, pos.getX(), pos.getY(), pos.getZ());
     }
 
     public static void onBlockParticle(World world, double x, double y, double z) {
@@ -450,6 +583,28 @@ public final class RemPvPClient implements ClientModInitializer {
         }
     }
 
+    private static void loadAllies() {
+        ALLY_NAMES.clear();
+        if (!Files.exists(ALLY_FILE)) return;
+        try {
+            for (String line : Files.readAllLines(ALLY_FILE, StandardCharsets.UTF_8)) {
+                String name = line.trim().toLowerCase(Locale.ROOT);
+                if (!name.isBlank()) ALLY_NAMES.add(name);
+            }
+        } catch (IOException exception) {
+            System.err.println("[REM PvP] Could not load allies: " + exception.getMessage());
+        }
+    }
+
+    private static void saveAllies() {
+        try {
+            Files.createDirectories(ALLY_FILE.getParent());
+            Files.write(ALLY_FILE, ALLY_NAMES, StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            System.err.println("[REM PvP] Could not save allies: " + exception.getMessage());
+        }
+    }
+
     private static Waypoint nearestWaypoint(MinecraftClient client) {
         if (client.player == null || client.world == null) {
             return null;
@@ -496,6 +651,82 @@ public final class RemPvPClient implements ClientModInitializer {
         return false;
     }
 
+    private static void renderToastNotifications(DrawContext context, MinecraftClient client) {
+        if (!hudEnabled || client.player == null || client.world == null || EVENTS.isEmpty()) return;
+
+        int screenWidth = client.getWindow().getScaledWidth();
+        int y = 10;
+        int shown = 0;
+        for (var iterator = EVENTS.descendingIterator(); iterator.hasNext() && shown < 4;) {
+            ActivityEvent event = iterator.next();
+            double dx = event.x() - client.player.getX();
+            double dy = event.y() - client.player.getY();
+            double dz = event.z() - client.player.getZ();
+            int distance = (int) Math.round(Math.sqrt(dx * dx + dy * dy + dz * dz));
+
+            String message = event.label() + "  " + distance + "m "
+                    + directionTo(event.x(), event.z(), client);
+            if (message.length() > 43) message = message.substring(0, 40) + "...";
+            int width = Math.min(245, client.textRenderer.getWidth(message) + 18);
+            int x = screenWidth - width - 10;
+            int height = 19;
+
+            context.fill(x, y, x + width, y + height, 0xCC11131B);
+            int stripe = event.label().toLowerCase(Locale.ROOT).contains("redstone")
+                    || event.label().toLowerCase(Locale.ROOT).contains("trap") ? 0xFFFF9A45 : 0xFFB58AFF;
+            context.fill(x, y, x + 3, y + height, stripe);
+            context.drawTextWithShadow(client.textRenderer, message, x + 8, y + 6, 0xFFF4F1FA);
+            y += height + 4;
+            shown++;
+        }
+    }
+
+    private static double waypointDistance(Waypoint waypoint, MinecraftClient client) {
+        double dx = waypoint.x() + 0.5 - client.player.getX();
+        double dy = waypoint.y() - client.player.getY();
+        double dz = waypoint.z() + 0.5 - client.player.getZ();
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    private static double wrapDegrees(double degrees) {
+        double wrapped = degrees % 360.0;
+        if (wrapped >= 180.0) wrapped -= 360.0;
+        if (wrapped < -180.0) wrapped += 360.0;
+        return wrapped;
+    }
+
+    private static void renderWaypointMarkers(DrawContext context, MinecraftClient client) {
+        if (client.player == null || client.world == null || WAYPOINTS.isEmpty()) return;
+
+        String dimension = client.world.getRegistryKey().getValue().toString();
+        List<Waypoint> visible = WAYPOINTS.stream()
+                .filter(w -> w.dimension().equals(dimension))
+                .sorted((a, b) -> Double.compare(waypointDistance(a, client), waypointDistance(b, client)))
+                .limit(6)
+                .toList();
+
+        int center = client.getWindow().getScaledWidth() / 2;
+        int screenWidth = client.getWindow().getScaledWidth();
+        int row = 0;
+        for (Waypoint waypoint : visible) {
+            double dx = waypoint.x() + 0.5 - client.player.getX();
+            double dz = waypoint.z() + 0.5 - client.player.getZ();
+            double targetYaw = Math.toDegrees(Math.atan2(-dx, dz));
+            double relativeYaw = wrapDegrees(targetYaw - client.player.getYaw());
+            int x = center + (int) (relativeYaw / 180.0 * (screenWidth / 2.0 - 85));
+            String arrow = relativeYaw < -10 ? "<" : relativeYaw > 10 ? ">" : "^";
+            int distance = (int) Math.round(waypointDistance(waypoint, client));
+            String label = arrow + " " + waypoint.name() + " " + distance + "m";
+            int width = Math.min(150, client.textRenderer.getWidth(label) + 12);
+            x = Math.max(5, Math.min(screenWidth - width - 5, x - width / 2));
+            int y = 8 + row * 17;
+            context.fill(x, y, x + width, y + 14, 0xB8141420);
+            context.fill(x, y, x + 2, y + 14, 0xFFB58AFF);
+            context.drawTextWithShadow(client.textRenderer, label, x + 6, y + 3, 0xFFF6F2FF);
+            row++;
+        }
+    }
+
     private static void renderHud(DrawContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!hudEnabled || client.player == null || client.world == null) {
@@ -504,7 +735,8 @@ public final class RemPvPClient implements ClientModInitializer {
 
         List<String> lines = new ArrayList<>();
         lines.add("REM PvP  |  ENVIRONMENT INTELLIGENCE");
-        lines.add("Minecarts: " + minecartCount + "   Armor stands: " + armorStandCount);
+        lines.add("Minecarts: " + minecartCount + "   Boats: " + boatCount);
+        lines.add("Armor stands: " + armorStandCount + "   Arrows: " + arrowCount);
         lines.add("Terrain markers nearby: " + terrainMarkerCount);
 
         if (bestSite != null) {
@@ -528,17 +760,6 @@ public final class RemPvPClient implements ClientModInitializer {
         }
 
         lines.add("Water bucket: " + (hasWaterBucket(client) ? "available" : "not in inventory"));
-        int shownEvents = 0;
-        for (var iterator = EVENTS.descendingIterator(); iterator.hasNext() && shownEvents < 4;) {
-            ActivityEvent event = iterator.next();
-            double dx = event.x() - client.player.getX();
-            double dy = event.y() - client.player.getY();
-            double dz = event.z() - client.player.getZ();
-            double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            lines.add(event.label() + "  " + Math.round(distance) + "m "
-                    + directionTo(event.x(), event.z(), client));
-            shownEvents++;
-        }
 
         int x = 8;
         int y = 8;
