@@ -73,6 +73,7 @@ public final class RemPvPClient implements ClientModInitializer {
             "detector_rail", "activator_rail", "powered_rail", "tnt"
     );
     private static final Map<String, Long> RECENT_BLOCK_ALERTS = new HashMap<>();
+    private static final Map<String, Long> RECENT_EVENT_ALERTS = new HashMap<>();
 
     private static boolean hudEnabled = true;
     private static long clientTicks;
@@ -523,8 +524,16 @@ public final class RemPvPClient implements ClientModInitializer {
     }
 
     private static void addEvent(String label, double x, double y, double z) {
-        EVENTS.addLast(new ActivityEvent(label, x, y, z, System.currentTimeMillis()));
-        while (EVENTS.size() > 18) {
+        long now = System.currentTimeMillis();
+        long previous = RECENT_EVENT_ALERTS.getOrDefault(label, 0L);
+        if (now - previous < 850L) return;
+        RECENT_EVENT_ALERTS.put(label, now);
+        if (RECENT_EVENT_ALERTS.size() > 128) {
+            RECENT_EVENT_ALERTS.entrySet().removeIf(entry -> now - entry.getValue() > 10_000L);
+        }
+
+        EVENTS.addLast(new ActivityEvent(label, x, y, z, now));
+        while (EVENTS.size() > 12) {
             EVENTS.removeFirst();
         }
     }
@@ -719,7 +728,7 @@ public final class RemPvPClient implements ClientModInitializer {
             String label = arrow + " " + waypoint.name() + " " + distance + "m";
             int width = Math.min(150, client.textRenderer.getWidth(label) + 12);
             x = Math.max(5, Math.min(screenWidth - width - 5, x - width / 2));
-            int y = 8 + row * 17;
+            int y = client.getWindow().getScaledHeight() - 58 - row * 17;
             context.fill(x, y, x + width, y + 14, 0xB8141420);
             context.fill(x, y, x + 2, y + 14, 0xFFB58AFF);
             context.drawTextWithShadow(client.textRenderer, label, x + 6, y + 3, 0xFFF6F2FF);
