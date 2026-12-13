@@ -42,4 +42,4 @@ Requires JDK 21 and Gradle 9.9.3 or compatible. Run:
 gradle build
 ```
 
-The remapped JAR is written to `build/libs/REM-PvP-1.1.0.jar`.
+The remapped JAR is written to `build/libs/REM-PvP-1.1.1.jar`.
