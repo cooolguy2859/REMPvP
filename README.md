@@ -38,3 +38,5 @@ gradle build
 ```
 
 The remapped JAR is written to `build/libs/REM-PvP-1.2.0.jar`.
+
+Popup notifications now show the event label and compass direction without a distance value.
