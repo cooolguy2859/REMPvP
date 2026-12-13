@@ -30,7 +30,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -44,13 +43,10 @@ public final class RemPvPClient implements ClientModInitializer {
     private static final double EVENT_RANGE = 48.0;
     private static final long EVENT_LIFETIME_MS = 5_000L;
     private static final int ARROW_CLUSTER_THRESHOLD = 5;
-    private static final Path WAYPOINT_FILE =
-            FabricLoader.getInstance().getConfigDir().resolve("rempvp-waypoints.txt");
     private static final Path ALLY_FILE =
             FabricLoader.getInstance().getConfigDir().resolve("rempvp-allies.txt");
 
     private static final Deque<ActivityEvent> EVENTS = new ArrayDeque<>();
-    private static final List<Waypoint> WAYPOINTS = new ArrayList<>();
     private static final Set<String> ALLY_NAMES = new LinkedHashSet<>();
 
     private static final Set<Block> TERRAIN_MARKERS = Set.of(
@@ -86,16 +82,13 @@ public final class RemPvPClient implements ClientModInitializer {
     private static SiteSuggestion bestSite;
 
     private record ActivityEvent(String label, double x, double y, double z, long createdAt) {}
-    private record Waypoint(String name, String dimension, int x, int y, int z) {}
     private record SiteSuggestion(int x, int y, int z, int score, boolean waterNearby) {}
 
     @Override
     public void onInitializeClient() {
-        loadWaypoints();
         loadAllies();
         ClientTickEvents.END_CLIENT_TICK.register(RemPvPClient::onEndClientTick);
         HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderHud(drawContext));
-        HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderWaypointMarkers(drawContext, MinecraftClient.getInstance()));
         HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderToastNotifications(drawContext, MinecraftClient.getInstance()));
         registerCommands();
     }
@@ -181,60 +174,6 @@ public final class RemPvPClient implements ClientModInitializer {
                     }))
             );
 
-            dispatcher.register(ClientCommandManager.literal("remwp")
-                    .then(ClientCommandManager.literal("add")
-                            .then(ClientCommandManager.argument("name", StringArgumentType.greedyString())
-                                    .executes(context -> {
-                                        String name = StringArgumentType.getString(context, "name")
-                                                .replace("|", "_").trim();
-                                        MinecraftClient client = MinecraftClient.getInstance();
-                                        if (name.isBlank() || client.player == null || client.world == null) {
-                                            context.getSource().sendFeedback(Text.literal(
-                                                    "Usage: /remwp add <name> while in a world"));
-                                            return 0;
-                                        }
-                                        addWaypoint(client, name);
-                                        context.getSource().sendFeedback(Text.literal(
-                                                "Saved waypoint: " + name));
-                                        return 1;
-                                    })))
-                    .then(ClientCommandManager.literal("list").executes(context -> {
-                        if (WAYPOINTS.isEmpty()) {
-                            context.getSource().sendFeedback(Text.literal("No saved REM waypoints."));
-                        } else {
-                            context.getSource().sendFeedback(Text.literal("Saved REM waypoints:"));
-                            for (Waypoint waypoint : WAYPOINTS) {
-                                context.getSource().sendFeedback(Text.literal(
-                                        waypoint.name() + " — " + waypoint.x() + ", "
-                                                + waypoint.y() + ", " + waypoint.z()
-                                                + " (" + waypoint.dimension() + ")"));
-                            }
-                        }
-                        return WAYPOINTS.size();
-                    }))
-                    .then(ClientCommandManager.literal("delete")
-                            .then(ClientCommandManager.argument("name", StringArgumentType.greedyString())
-                                    .executes(context -> {
-                                        String name = StringArgumentType.getString(context, "name").trim();
-                                        boolean removed = WAYPOINTS.removeIf(wp ->
-                                                wp.name().equalsIgnoreCase(name));
-                                        if (removed) {
-                                            saveWaypoints();
-                                            context.getSource().sendFeedback(Text.literal(
-                                                    "Deleted waypoint: " + name));
-                                            return 1;
-                                        }
-                                        context.getSource().sendFeedback(Text.literal(
-                                                "Waypoint not found: " + name));
-                                        return 0;
-                                    })))
-                    .then(ClientCommandManager.literal("clear").executes(context -> {
-                        WAYPOINTS.clear();
-                        saveWaypoints();
-                        context.getSource().sendFeedback(Text.literal("Cleared all REM waypoints."));
-                        return 1;
-                    }))
-            );
         });
     }
 
@@ -532,53 +471,6 @@ public final class RemPvPClient implements ClientModInitializer {
         }
     }
 
-    private static void addWaypoint(MinecraftClient client, String name) {
-        String dimension = client.world.getRegistryKey().getValue().toString();
-        BlockPos pos = client.player.getBlockPos();
-        WAYPOINTS.removeIf(wp -> wp.name().equalsIgnoreCase(name)
-                && wp.dimension().equals(dimension));
-        WAYPOINTS.add(new Waypoint(name, dimension, pos.getX(), pos.getY(), pos.getZ()));
-        saveWaypoints();
-    }
-
-    private static void loadWaypoints() {
-        WAYPOINTS.clear();
-        if (!Files.exists(WAYPOINT_FILE)) {
-            return;
-        }
-        try {
-            for (String line : Files.readAllLines(WAYPOINT_FILE, StandardCharsets.UTF_8)) {
-                String[] values = line.split("\\|", 5);
-                if (values.length != 5) {
-                    continue;
-                }
-                try {
-                    WAYPOINTS.add(new Waypoint(values[0], values[1],
-                            Integer.parseInt(values[2]), Integer.parseInt(values[3]),
-                            Integer.parseInt(values[4])));
-                } catch (NumberFormatException ignored) {
-                    // Skip malformed waypoint entries without breaking the rest.
-                }
-            }
-        } catch (IOException exception) {
-            System.err.println("[REM PvP] Could not load waypoints: " + exception.getMessage());
-        }
-    }
-
-    private static void saveWaypoints() {
-        try {
-            Files.createDirectories(WAYPOINT_FILE.getParent());
-            List<String> lines = new ArrayList<>();
-            for (Waypoint wp : WAYPOINTS) {
-                lines.add(wp.name().replace("|", "_") + "|" + wp.dimension()
-                        + "|" + wp.x() + "|" + wp.y() + "|" + wp.z());
-            }
-            Files.write(WAYPOINT_FILE, lines, StandardCharsets.UTF_8);
-        } catch (IOException exception) {
-            System.err.println("[REM PvP] Could not save waypoints: " + exception.getMessage());
-        }
-    }
-
     private static void loadAllies() {
         ALLY_NAMES.clear();
         if (!Files.exists(ALLY_FILE)) return;
@@ -599,29 +491,6 @@ public final class RemPvPClient implements ClientModInitializer {
         } catch (IOException exception) {
             System.err.println("[REM PvP] Could not save allies: " + exception.getMessage());
         }
-    }
-
-    private static Waypoint nearestWaypoint(MinecraftClient client) {
-        if (client.player == null || client.world == null) {
-            return null;
-        }
-        String dimension = client.world.getRegistryKey().getValue().toString();
-        Waypoint nearest = null;
-        double nearestDistance = Double.MAX_VALUE;
-        for (Waypoint waypoint : WAYPOINTS) {
-            if (!waypoint.dimension().equals(dimension)) {
-                continue;
-            }
-            double dx = waypoint.x() + 0.5 - client.player.getX();
-            double dy = waypoint.y() - client.player.getY();
-            double dz = waypoint.z() + 0.5 - client.player.getZ();
-            double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            if (distance < nearestDistance) {
-                nearestDistance = distance;
-                nearest = waypoint;
-            }
-        }
-        return nearest;
     }
 
     private static String directionTo(double x, double z, MinecraftClient client) {
@@ -680,52 +549,6 @@ public final class RemPvPClient implements ClientModInitializer {
         }
     }
 
-    private static double waypointDistance(Waypoint waypoint, MinecraftClient client) {
-        double dx = waypoint.x() + 0.5 - client.player.getX();
-        double dy = waypoint.y() - client.player.getY();
-        double dz = waypoint.z() + 0.5 - client.player.getZ();
-        return Math.sqrt(dx * dx + dy * dy + dz * dz);
-    }
-
-    private static double wrapDegrees(double degrees) {
-        double wrapped = degrees % 360.0;
-        if (wrapped >= 180.0) wrapped -= 360.0;
-        if (wrapped < -180.0) wrapped += 360.0;
-        return wrapped;
-    }
-
-    private static void renderWaypointMarkers(DrawContext context, MinecraftClient client) {
-        if (client.player == null || client.world == null || WAYPOINTS.isEmpty()) return;
-
-        String dimension = client.world.getRegistryKey().getValue().toString();
-        List<Waypoint> visible = WAYPOINTS.stream()
-                .filter(w -> w.dimension().equals(dimension))
-                .sorted((a, b) -> Double.compare(waypointDistance(a, client), waypointDistance(b, client)))
-                .limit(6)
-                .toList();
-
-        int center = client.getWindow().getScaledWidth() / 2;
-        int screenWidth = client.getWindow().getScaledWidth();
-        int row = 0;
-        for (Waypoint waypoint : visible) {
-            double dx = waypoint.x() + 0.5 - client.player.getX();
-            double dz = waypoint.z() + 0.5 - client.player.getZ();
-            double targetYaw = Math.toDegrees(Math.atan2(-dx, dz));
-            double relativeYaw = wrapDegrees(targetYaw - client.player.getYaw());
-            int x = center + (int) (relativeYaw / 180.0 * (screenWidth / 2.0 - 85));
-            String compass = directionTo(waypoint.x() + 0.5, waypoint.z() + 0.5, client);
-            int distance = (int) Math.round(waypointDistance(waypoint, client));
-            String label = compass + " | " + waypoint.name() + " | " + distance + "m";
-            int width = Math.min(150, client.textRenderer.getWidth(label) + 12);
-            x = Math.max(5, Math.min(screenWidth - width - 5, x - width / 2));
-            int y = client.getWindow().getScaledHeight() - 58 - row * 17;
-            context.fill(x, y, x + width, y + 14, 0xB8141420);
-            context.fill(x, y, x + 2, y + 14, 0xFFB58AFF);
-            context.drawTextWithShadow(client.textRenderer, label, x + 6, y + 3, 0xFFF6F2FF);
-            row++;
-        }
-    }
-
     private static void renderHud(DrawContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!hudEnabled || client.player == null || client.world == null) {
@@ -744,18 +567,6 @@ public final class RemPvPClient implements ClientModInitializer {
                     + (bestSite.waterNearby() ? "  water" : ""));
         } else {
             lines.add("Suggested escape site: scan needed");
-        }
-
-        Waypoint nearest = nearestWaypoint(client);
-        if (nearest != null) {
-            double dx = nearest.x() + 0.5 - client.player.getX();
-            double dy = nearest.y() - client.player.getY();
-            double dz = nearest.z() + 0.5 - client.player.getZ();
-            double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            lines.add("Nearest waypoint: " + nearest.name() + "  "
-                    + Math.round(distance) + "m " + directionTo(nearest.x(), nearest.z(), client));
-        } else {
-            lines.add("Waypoints: none  |  /remwp add <name>");
         }
 
         lines.add("Water bucket: " + (hasWaterBucket(client) ? "available" : "not in inventory"));
