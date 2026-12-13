@@ -43,3 +43,6 @@ gradle build
 ```
 
 The remapped JAR is written to `build/libs/REM-PvP-1.1.1.jar`.
+
+
+Current version: **1.1.1**. The build workflow uploads the remapped JAR as a downloadable Actions artifact.
