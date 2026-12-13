@@ -35,6 +35,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: REM-PvP-Fabric-1.21.11
-          path: build/libs/REM-PvP-1.1.1.jar
+          path: build/libs/REM-PvP-*.jar
           if-no-files-found: error
           retention-days: 30
