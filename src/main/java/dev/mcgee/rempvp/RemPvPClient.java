@@ -70,6 +70,7 @@ public final class RemPvPClient implements ClientModInitializer {
     private static final Map<String, Long> RECENT_EVENT_ALERTS = new HashMap<>();
 
     private static boolean hudEnabled = true;
+    private static boolean escapeScoreEnabled = true;
     private static long clientTicks;
     private static long lastParticleEvent;
     private static long lastTerrainAlert;
@@ -88,7 +89,7 @@ public final class RemPvPClient implements ClientModInitializer {
     public void onInitializeClient() {
         loadAllies();
         ClientTickEvents.END_CLIENT_TICK.register(RemPvPClient::onEndClientTick);
-        HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderHud(drawContext));
+        HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderEscapeSiteScore(drawContext));
         HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderToastNotifications(drawContext, MinecraftClient.getInstance()));
         registerCommands();
     }
@@ -130,6 +131,23 @@ public final class RemPvPClient implements ClientModInitializer {
                         context.getSource().sendFeedback(Text.literal("REM PvP scan refreshed."));
                         return 1;
                     }))
+                    .then(ClientCommandManager.literal("score")
+                            .executes(context -> {
+                                escapeScoreEnabled = !escapeScoreEnabled;
+                                context.getSource().sendFeedback(Text.literal(
+                                        "Escape-site score " + (escapeScoreEnabled ? "enabled" : "disabled")));
+                                return 1;
+                            })
+                            .then(ClientCommandManager.literal("on").executes(context -> {
+                                escapeScoreEnabled = true;
+                                context.getSource().sendFeedback(Text.literal("Escape-site score enabled."));
+                                return 1;
+                            }))
+                            .then(ClientCommandManager.literal("off").executes(context -> {
+                                escapeScoreEnabled = false;
+                                context.getSource().sendFeedback(Text.literal("Escape-site score disabled."));
+                                return 1;
+                            })))
                     .then(ClientCommandManager.literal("status").executes(context -> {
                         context.getSource().sendFeedback(Text.literal(
                                 "Minecarts: " + minecartCount
@@ -189,21 +207,38 @@ public final class RemPvPClient implements ClientModInitializer {
         int carts = 0;
         int stands = 0;
         int projectiles = 0;
+        Entity nearestStand = null;
+        Entity nearestProjectile = null;
+        double nearestStandDistance = Double.MAX_VALUE;
+        double nearestProjectileDistance = Double.MAX_VALUE;
+
         for (Entity entity : nearby) {
             if (entity instanceof MinecartEntity) carts++;
-            if (entity instanceof ArmorStandEntity) stands++;
-            if (entity instanceof PersistentProjectileEntity) projectiles++;
+            if (entity instanceof ArmorStandEntity) {
+                stands++;
+                double distance = client.player.squaredDistanceTo(entity);
+                if (distance < nearestStandDistance) {
+                    nearestStandDistance = distance;
+                    nearestStand = entity;
+                }
+            }
+            if (entity instanceof PersistentProjectileEntity) {
+                projectiles++;
+                double distance = client.player.squaredDistanceTo(entity);
+                if (distance < nearestProjectileDistance) {
+                    nearestProjectileDistance = distance;
+                    nearestProjectile = entity;
+                }
+            }
         }
 
-        long now = System.currentTimeMillis();
-        if (stands > 0 && stands != armorStandCount) {
-            addEvent("Armor stands detected: " + stands, client.player.getX(),
-                    client.player.getY(), client.player.getZ());
+        if (stands > armorStandCount && nearestStand != null) {
+            addEvent("Armor stands nearby: " + stands,
+                    nearestStand.getX(), nearestStand.getY(), nearestStand.getZ());
         }
-        if (now - lastArrowAlert > 12_000L && projectiles >= ARROW_CLUSTER_THRESHOLD) {
-            lastArrowAlert = now;
-            addEvent("Projectile cluster: " + projectiles + " arrows / tridents",
-                    client.player.getX(), client.player.getY(), client.player.getZ());
+        if (projectiles > arrowCount && nearestProjectile != null) {
+            addEvent("Arrows / tridents nearby: " + projectiles,
+                    nearestProjectile.getX(), nearestProjectile.getY(), nearestProjectile.getZ());
         }
 
         minecartCount = carts;
@@ -549,37 +584,18 @@ public final class RemPvPClient implements ClientModInitializer {
         }
     }
 
-    private static void renderHud(DrawContext context) {
+    private static void renderEscapeSiteScore(DrawContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (!hudEnabled || client.player == null || client.world == null) {
+        if (!escapeScoreEnabled || client.player == null || client.world == null || bestSite == null) {
             return;
         }
 
-        List<String> lines = new ArrayList<>();
-        lines.add("REM PvP  |  ENVIRONMENT INTELLIGENCE");
-        lines.add("Minecarts: " + minecartCount);
-        lines.add("Armor stands: " + armorStandCount + "   Arrows: " + arrowCount);
-        lines.add("Terrain markers nearby: " + terrainMarkerCount);
-
-        if (bestSite != null) {
-            lines.add("Suggested escape site: " + bestSite.x() + " " + bestSite.y()
-                    + " " + bestSite.z() + "  score " + bestSite.score()
-                    + (bestSite.waterNearby() ? "  water" : ""));
-        } else {
-            lines.add("Suggested escape site: scan needed");
-        }
-
-        lines.add("Water bucket: " + (hasWaterBucket(client) ? "available" : "not in inventory"));
-
+        String label = "Escape-site score: " + bestSite.score()
+                + "  (" + bestSite.x() + ", " + bestSite.y() + ", " + bestSite.z() + ")";
         int x = 8;
         int y = 8;
-        int width = 292;
-        int lineHeight = 11;
-        context.fill(x - 5, y - 5, x + width, y + lines.size() * lineHeight + 6, 0xB5101018);
-        for (int i = 0; i < lines.size(); i++) {
-            int color = i == 0 ? 0xFFC49AFF : 0xFFE8E5F0;
-            context.drawTextWithShadow(client.textRenderer, lines.get(i),
-                    x, y + i * lineHeight, color);
-        }
-    }
-}
+        int width = client.textRenderer.getWidth(label) + 14;
+        context.fill(x, y, x + width, y + 18, 0xB5101018);
+        context.fill(x, y, x + 2, y + 18, 0xFFB58AFF);
+        context.drawTextWithShadow(client.textRenderer, label, x + 7, y + 5, 0xFFE8E5F0);
+    }}
