@@ -15,6 +15,7 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.decoration.ArmorStandEntity;
 import net.minecraft.entity.vehicle.MinecartEntity;
+import net.minecraft.entity.projectile.PersistentProjectileEntity;
 import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 import net.minecraft.util.math.BlockPos;
@@ -27,7 +28,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -51,12 +55,15 @@ public final class RemPvPClient implements ClientModInitializer {
             Blocks.IRON_DOOR, Blocks.IRON_TRAPDOOR
     );
 
-    private static final Set<Block> MECHANISM_BLOCKS = Set.of(
-            Blocks.REDSTONE_WIRE, Blocks.REPEATER, Blocks.COMPARATOR,
-            Blocks.PISTON, Blocks.STICKY_PISTON, Blocks.DISPENSER, Blocks.DROPPER,
-            Blocks.TRIPWIRE, Blocks.TRIPWIRE_HOOK, Blocks.STONE_PRESSURE_PLATE,
-            Blocks.IRON_DOOR, Blocks.IRON_TRAPDOOR
+    private static final Set<String> MECHANISM_BLOCK_PATHS = Set.of(
+            "redstone_wire", "repeater", "comparator",
+            "piston", "sticky_piston", "dispenser", "dropper", "crafter",
+            "tripwire", "tripwire_hook", "lever",
+            "redstone_torch", "redstone_wall_torch", "redstone_block",
+            "observer", "hopper", "redstone_lamp", "target", "daylight_detector",
+            "detector_rail", "activator_rail", "powered_rail", "tnt"
     );
+    private static final Map<String, Long> RECENT_BLOCK_ALERTS = new HashMap<>();
 
     private static boolean hudEnabled = true;
     private static long clientTicks;
@@ -64,6 +71,7 @@ public final class RemPvPClient implements ClientModInitializer {
     private static long lastTerrainAlert;
     private static int minecartCount;
     private static int armorStandCount;
+    private static int arrowCount;
     private static int terrainMarkerCount;
     private static SiteSuggestion bestSite;
 
@@ -76,6 +84,7 @@ public final class RemPvPClient implements ClientModInitializer {
         loadWaypoints();
         ClientTickEvents.END_CLIENT_TICK.register(RemPvPClient::onEndClientTick);
         HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderHud(drawContext));
+        HudRenderCallback.EVENT.register((drawContext, tickCounter) -> renderWaypointMarkers(drawContext, MinecraftClient.getInstance()));
         registerCommands();
     }
 
