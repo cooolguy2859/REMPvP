@@ -397,7 +397,7 @@ public final class RemPvPClient implements ClientModInitializer {
         if (player == null) {
             return false;
         }
-        return ALLY_NAMES.contains(player.getGameProfile().getName().toLowerCase(Locale.ROOT));
+        return ALLY_NAMES.contains(player.getName().getString().toLowerCase(Locale.ROOT));
     }
 
     /**
