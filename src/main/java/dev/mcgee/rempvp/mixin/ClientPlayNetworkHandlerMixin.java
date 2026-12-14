@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ClientPlayNetworkHandlerMixin {
     @Inject(method = "onBlockBreakingProgress", at = @At("HEAD"))
     private void rempvp$trackBlockBreaking(BlockBreakingProgressS2CPacket packet, CallbackInfo ci) {
-        RemPvPClient.onBlockBreak(packet.getPos(), packet.getProgress());
+        RemPvPClient.onBlockBreak(packet.getPos(), packet.getProgress(), packet.getEntityId());
     }
 
     @Inject(method = "onBlockUpdate", at = @At("HEAD"))
