@@ -5,7 +5,7 @@ Client-side Fabric utility mod for Minecraft Java **1.21.11**.
 ## Features
 
 - Small, separate activity notifications.
-- Ally list to filter likely teammate footsteps.
+- Ally list filters likely teammate footsteps, block-breaking sounds, breaking-progress notifications, and nearby block particles.
 - Filters the local player's own footsteps.
 - Nearby entity scanning for minecarts, armor stands, and persistent arrows/tridents.
 - Redstone activity alerts from single-block and multi-block update packets.
@@ -27,7 +27,7 @@ Ally names are stored in `.minecraft/config/rempvp-allies.txt`.
 
 ## Detection limits
 
-This is a client-side detector. It can only count entities and blocks currently sent to and loaded by your client. It cannot see unloaded chunks or server-only information. Footstep-to-player matching uses nearby visible player positions, so it is approximate when several players stand close together. Redstone cluster alerts are heuristic warnings, not proof that a trap is present; ordinary redstone builds can also trigger them.
+This is a client-side detector. It can only count entities and blocks currently sent to and loaded by your client. It cannot see unloaded chunks or server-only information. Block-breaking progress packets identify the breaking entity directly. Sound and particle matching uses nearby visible ally positions, so it is approximate when multiple players stand close together. Redstone cluster alerts are heuristic warnings, not proof that a trap is present; ordinary redstone builds can also trigger them.
 
 ## Build
 
@@ -37,6 +37,6 @@ Requires JDK 21 and Gradle 9.9.3 or compatible. Run:
 gradle build
 ```
 
-The remapped JAR is written to `build/libs/REM-PvP-1.2.3.jar`.
+The remapped JAR is written to `build/libs/REM-PvP-1.2.4.jar`.
 
 Popup notifications show the event label and one of eight compass directions (North, Northeast, East, Southeast, South, Southwest, West, Northwest), without a distance value.
